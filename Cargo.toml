@@ -1,0 +1,22 @@
+[package]
+name = "ngx-lite"
+version = "0.1.0"
+edition = "2021"
+description = "Ultra-lightweight Nginx config & ops console for low-memory servers"
+
+[dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "net", "signal", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust-embed = "8"
+mime_guess = "2"
+chrono = "0.4"
+rand = "0.8"
+
+[profile.release]
+opt-level = "z"       # 优化二进制体积
+lto = true            # 开启链接时优化
+codegen-units = 1     # 单编译单元提升优化率
+strip = true          # 剥离调试符号，大幅减小文件体积
+panic = "abort"       # 减小异常处理体积开销
