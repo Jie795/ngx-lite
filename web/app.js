@@ -858,11 +858,80 @@ document.addEventListener("keydown", (e) => {
 });
 
 function setEditorButtons(enabled) {
+  $("btn-format").disabled = !enabled;
   $("btn-save").disabled = !enabled;
   $("btn-apply").disabled = !enabled;
   $("btn-toggle").disabled = !enabled;
   $("btn-delete").disabled = !enabled;
 }
+
+// ---------------- 配置格式化 ----------------
+
+// 统计一行中的净花括号数量（忽略字符串与行内注释里的花括号）
+function braceDelta(line) {
+  let delta = 0;
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === "\\") { i++; continue; }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === "#") break; // 行内注释，其后内容忽略
+    if (ch === "{") delta++;
+    else if (ch === "}") delta--;
+  }
+  return delta;
+}
+
+// 以 4 空格为一级缩进规范化花括号层级，并压缩多余空行
+function formatNginx(src) {
+  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  let depth = 0;
+  let blank = false;
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      if (out.length) blank = true; // 记录空行，连续空行只保留一个
+      continue;
+    }
+
+    // 行首连续的闭合花括号先退回到对应层级
+    let closers = 0;
+    while (line[closers] === "}") closers++;
+    const indentDepth = Math.max(0, depth - closers);
+
+    if (blank && out.length) out.push("");
+    blank = false;
+    out.push("    ".repeat(indentDepth) + line);
+
+    depth = Math.max(0, depth + braceDelta(line));
+  }
+
+  return out.join("\n");
+}
+
+function applyFormat() {
+  if (!currentFile || currentMode !== "conf" || editor.readOnly) return;
+  const before = editor.value;
+  const formatted = formatNginx(before);
+  if (formatted === before) {
+    out("配置已是规范格式，无需调整", "ok");
+    return;
+  }
+  // 使用 setRangeText 保留浏览器撤销栈，避免格式化后无法 Ctrl+Z 恢复
+  editor.setRangeText(formatted, 0, before.length, "end");
+  editor.focus();
+  setDirty(true);
+  renderHighlight();
+  out("已格式化 " + currentFile + "（统一 4 空格缩进）", "ok");
+}
+
+$("btn-format").addEventListener("click", applyFormat);
 
 async function save(apply) {
   if (!currentFile || currentMode !== "conf") return;
@@ -997,6 +1066,14 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (!$("confirm-modal").classList.contains("hidden")) return;
     if (!$("btn-apply").disabled) save(false);
+  }
+});
+
+// Ctrl+Shift+F 快捷格式化
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "f" || e.key === "F")) {
+    e.preventDefault();
+    if (!$("btn-format").disabled) applyFormat();
   }
 });
 
