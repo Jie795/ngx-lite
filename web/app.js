@@ -69,22 +69,46 @@ function escapeHtml(s) {
 }
 
 function highlightNginx(src) {
-  let html = "";
-  let last = 0;
-  let m;
+  // 1. 先按规则收集语法 token 区间
+  const tokens = [];
   TOKEN_RE.lastIndex = 0;
-  while ((m = TOKEN_RE.exec(src)) !== null) {
-    html += escapeHtml(src.slice(last, m.index));
-    const cls = m[1] ? "tok-com"
-      : m[2] ? "tok-str"
-      : m[3] ? "tok-var"
-      : m[4] || m[5] ? "tok-num"
+  let t;
+  while ((t = TOKEN_RE.exec(src)) !== null) {
+    const cls = t[1] ? "tok-com"
+      : t[2] ? "tok-str"
+      : t[3] ? "tok-var"
+      : t[4] || t[5] ? "tok-num"
       : "tok-dir";
-    html += '<span class="' + cls + '">' + escapeHtml(m[0]) + "</span>";
-    last = m.index + m[0].length;
-    if (m[0].length === 0) TOKEN_RE.lastIndex++; // 防御零长度匹配死循环
+    tokens.push({ start: t.index, end: t.index + t[0].length, cls });
+    if (t[0].length === 0) TOKEN_RE.lastIndex++;
   }
-  html += escapeHtml(src.slice(last));
+
+  // 2. 合并 token 与查找匹配的区间边界，逐段渲染，保证叠加时颜色与高亮都不丢
+  const hits = findMatches;
+  const points = new Set([0, src.length]);
+  for (const tk of tokens) { points.add(tk.start); points.add(tk.end); }
+  for (const h of hits) { points.add(h.start); points.add(h.end); }
+  const sorted = Array.from(points).sort((a, b) => a - b);
+
+  let html = "";
+  let ti = 0;
+  let hi = 0;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const start = sorted[i];
+    const end = sorted[i + 1];
+    if (end <= start) continue;
+
+    while (ti < tokens.length && tokens[ti].end <= start) ti++;
+    const token = ti < tokens.length && tokens[ti].start <= start ? tokens[ti] : null;
+
+    while (hi < hits.length && hits[hi].end <= start) hi++;
+    const hit = hi < hits.length && hits[hi].start <= start && end <= hits[hi].end;
+
+    let cls = token ? token.cls : "";
+    if (hit) cls += " find-hit" + (hi === findIndex ? " find-hit-current" : "");
+    const text = escapeHtml(src.slice(start, end));
+    html += cls ? '<span class="' + cls.trim() + '">' + text + "</span>" : text;
+  }
   return html;
 }
 
@@ -124,6 +148,160 @@ editor.addEventListener("compositionend", () => {
   composing = false;
   editor.classList.remove("composing");
   renderHighlight();
+});
+
+// ---------------- 查找与替换 ----------------
+
+const findBar = $("find-bar");
+const findInput = $("find-input");
+const replaceInput = $("replace-input");
+const findCount = $("find-count");
+
+let findMatches = [];
+let findIndex = -1;
+let findQuery = "";
+
+function openFind(focusReplace) {
+  findBar.classList.remove("hidden");
+  const selected = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+  if (selected && !selected.includes("\n")) findInput.value = selected;
+  refreshFind(editor.selectionStart);
+  const target = focusReplace ? replaceInput : findInput;
+  target.focus();
+  target.select();
+}
+
+function closeFind(focusEditor = true) {
+  findBar.classList.add("hidden");
+  findMatches = [];
+  findIndex = -1;
+  renderHighlight();
+  if (focusEditor) editor.focus();
+}
+
+function refreshFind(fromPos = 0) {
+  findQuery = findInput.value;
+  findMatches = [];
+  findIndex = -1;
+  if (findQuery) {
+    const hay = editor.value.toLowerCase();
+    const needle = findQuery.toLowerCase();
+    let i = hay.indexOf(needle);
+    while (i !== -1) {
+      findMatches.push({ start: i, end: i + findQuery.length });
+      i = hay.indexOf(needle, i + Math.max(1, needle.length));
+    }
+  }
+  if (!findMatches.length) {
+    findCount.textContent = findQuery ? "无匹配" : "";
+    renderHighlight();
+    return;
+  }
+  let idx = findMatches.findIndex((m) => m.start >= fromPos);
+  if (idx === -1) idx = 0;
+  findIndex = idx;
+  selectMatch();
+}
+
+function selectMatch() {
+  const m = findMatches[findIndex];
+  if (!m) return;
+  findCount.textContent = (findIndex + 1) + "/" + findMatches.length;
+  renderHighlight();
+
+  const target = document.activeElement === replaceInput ? replaceInput : findInput;
+  editor.focus({ preventScroll: true });
+  editor.setSelectionRange(m.start, m.end);
+
+  // 将匹配项滚动到可视区域（按行号估算，跳过折行误差影响不大）
+  const lh = parseFloat(getComputedStyle(editor).lineHeight) || 22;
+  const line = (editor.value.slice(0, m.start).match(/\n/g) || []).length;
+  const top = line * lh;
+  if (top < editor.scrollTop || top + lh > editor.scrollTop + editor.clientHeight - lh) {
+    editor.scrollTop = Math.max(0, top - editor.clientHeight / 2);
+  }
+  syncEditorScroll();
+  target.focus({ preventScroll: true });
+}
+
+function jumpMatch(dir) {
+  if (!findMatches.length) {
+    refreshFind(editor.selectionStart);
+    return;
+  }
+  findIndex = (findIndex + dir + findMatches.length) % findMatches.length;
+  selectMatch();
+}
+
+function replaceOne() {
+  if (!findQuery || !findMatches.length) return;
+  const m = findMatches[findIndex];
+  if (!m) return;
+  editor.setRangeText(replaceInput.value, m.start, m.end, "end");
+  setDirty(true);
+  refreshFind(m.start + replaceInput.value.length);
+  replaceInput.focus({ preventScroll: true });
+}
+
+function replaceAll() {
+  if (!findQuery) return;
+  const pattern = findQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(pattern, "gi");
+  const count = (editor.value.match(re) || []).length;
+  if (!count) {
+    findCount.textContent = "无匹配";
+    return;
+  }
+  editor.value = editor.value.replace(re, () => replaceInput.value);
+  findMatches = [];
+  findIndex = -1;
+  renderHighlight();
+  setDirty(true);
+  findCount.textContent = "已替换 " + count + " 处";
+}
+
+$("btn-find-prev").addEventListener("click", () => jumpMatch(-1));
+$("btn-find-next").addEventListener("click", () => jumpMatch(1));
+$("btn-find-close").addEventListener("click", () => closeFind());
+$("btn-replace").addEventListener("click", replaceOne);
+$("btn-replace-all").addEventListener("click", replaceAll);
+
+findInput.addEventListener("input", () => refreshFind(editor.selectionStart));
+findInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    jumpMatch(e.shiftKey ? -1 : 1);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeFind();
+  }
+});
+replaceInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    replaceOne();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeFind();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || $("app").classList.contains("hidden")) return;
+  const key = e.key.toLowerCase();
+  if (key === "f") {
+    e.preventDefault();
+    openFind(false);
+  } else if (key === "h") {
+    e.preventDefault();
+    openFind(true);
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !findBar.classList.contains("hidden")
+    && $("confirm-modal").classList.contains("hidden")) {
+    closeFind();
+  }
 });
 
 // ---------------- 页内确认弹窗 ----------------
@@ -355,7 +533,12 @@ dragResize($("resize-console"), "row-resize", (ev) => {
 
 // ---------------- 登录 ----------------
 
+function hideBootLoader() {
+  $("boot-loader").classList.add("hidden");
+}
+
 function showLogin() {
+  hideBootLoader();
   $("login-overlay").classList.remove("hidden");
   $("app").classList.add("hidden");
   $("login-pwd").value = "";
@@ -364,6 +547,7 @@ function showLogin() {
 }
 
 function showApp() {
+  hideBootLoader();
   $("login-overlay").classList.add("hidden");
   $("app").classList.remove("hidden");
   refreshAll();
@@ -465,6 +649,7 @@ async function openFile(name) {
   $("cur-file").textContent = name + (data.enabled ? "（已启用）" : "（已禁用）");
   document.title = name + " · ngx-lite";
   renderHighlight();
+  closeFind(false);
   setDirty(false);
   setEditorButtons(true);
   renderFileList();

@@ -9,8 +9,11 @@
 </head>
 <body>
 
+<!-- 启动加载中（鉴权探测完成前显示，避免登录页闪现） -->
+<div id="boot-loader" class="boot-loader"><span class="spinner"></span></div>
+
 <!-- 登录遮罩 -->
-<div id="login-overlay">
+<div id="login-overlay" class="hidden">
   <form id="login-form" autocomplete="off">
     <span class="logo-mark lg">N</span>
     <h1>ngx-lite</h1>
@@ -106,6 +109,22 @@
     <div class="editor-wrap">
       <pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="从左侧选择配置文件，或使用模板新建…"></textarea>
+      <div id="find-bar" class="find-bar hidden">
+        <input id="find-input" type="text" placeholder="查找" autocomplete="off" spellcheck="false">
+        <span id="find-count" class="find-count"></span>
+        <button id="btn-find-prev" class="icon" title="上一个（Shift+Enter）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+        </button>
+        <button id="btn-find-next" class="icon" title="下一个（Enter）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <input id="replace-input" type="text" placeholder="替换为" autocomplete="off" spellcheck="false">
+        <button id="btn-replace">替换</button>
+        <button id="btn-replace-all">全部替换</button>
+        <button id="btn-find-close" class="icon" title="关闭（Esc）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+        </button>
+      </div>
     </div>
     <div id="resize-console" class="resizer resizer-h" title="拖动调整控制台高度"></div>
     <div class="console">

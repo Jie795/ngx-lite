@@ -177,6 +177,29 @@ input:focus, select:focus, button:focus-visible {
   box-shadow: 0 2px 6px rgba(22, 119, 255, .35);
 }
 
+/* ---------------- 启动加载 ---------------- */
+
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+.boot-loader .spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: boot-spin .8s linear infinite;
+}
+@keyframes boot-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* ---------------- 登录 ---------------- */
 
 #login-overlay {
@@ -550,12 +573,58 @@ main {
   -webkit-text-fill-color: var(--text);
 }
 
+/* 查找 / 替换面板 */
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 28px);
+  padding: 7px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+.find-bar input {
+  width: 170px;
+  height: 30px;
+  box-shadow: none;
+}
+.find-bar button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.find-bar button.icon { width: 30px; padding: 0; }
+.find-count {
+  min-width: 54px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* Nginx 语法高亮配色 */
 .editor-highlight .tok-com { color: var(--muted); font-style: italic; }
 .editor-highlight .tok-str { color: #0f7b3d; }
 .editor-highlight .tok-var { color: #c41d7f; }
 .editor-highlight .tok-num { color: #b35c00; }
 .editor-highlight .tok-dir { color: var(--accent); font-weight: 500; }
+
+/* 查找匹配高亮 */
+.editor-highlight .find-hit {
+  background: rgba(250, 173, 20, .32);
+  border-radius: 2px;
+}
+.editor-highlight .find-hit-current {
+  background: rgba(22, 119, 255, .38);
+  box-shadow: inset 0 0 0 1px rgba(22, 119, 255, .6);
+}
 
 @media (prefers-color-scheme: dark) {
   .editor-highlight .tok-str { color: #7ec699; }
@@ -803,6 +872,8 @@ button.danger-solid:hover:not(:disabled) {
   .editor-bar .select { width: 100%; }
   .editor-bar .select-menu { left: 0; right: auto; }
   #cur-file { font-size: 12px; }
+  .find-bar { left: 10px; right: 10px; max-width: none; }
+  .find-bar input { flex: 1 1 120px; width: auto; min-width: 0; }
 
   #editor, #editor-highlight { padding: 14px 12px; font-size: 12.5px; }
   .console-bar { padding: 8px 10px; flex-wrap: wrap; }
