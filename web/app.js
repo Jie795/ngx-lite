@@ -56,6 +56,76 @@ function outBlock(title, text, cls) {
   el.scrollTop = el.scrollHeight;
 }
 
+// ---------------- Nginx 配置语法高亮 ----------------
+
+const editorHighlight = $("editor-highlight");
+const editorCode = editorHighlight.querySelector("code");
+
+// 依次匹配：注释 / 字符串 / 变量 / IP / 数字与容量 / 行首指令
+const TOKEN_RE = /(#[^\n]*)|("(?:[^"\\]|\\.)*")|(\$[A-Za-z0-9_]+)|(\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b)|(\b\d+(?:\.\d+)?[kKmMgG]?\b)|(^[ \t]*[A-Za-z_][\w]*)/gm;
+
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+function highlightNginx(src) {
+  let html = "";
+  let last = 0;
+  let m;
+  TOKEN_RE.lastIndex = 0;
+  while ((m = TOKEN_RE.exec(src)) !== null) {
+    html += escapeHtml(src.slice(last, m.index));
+    const cls = m[1] ? "tok-com"
+      : m[2] ? "tok-str"
+      : m[3] ? "tok-var"
+      : m[4] || m[5] ? "tok-num"
+      : "tok-dir";
+    html += '<span class="' + cls + '">' + escapeHtml(m[0]) + "</span>";
+    last = m.index + m[0].length;
+    if (m[0].length === 0) TOKEN_RE.lastIndex++; // 防御零长度匹配死循环
+  }
+  html += escapeHtml(src.slice(last));
+  return html;
+}
+
+function syncEditorScroll() {
+  editorHighlight.scrollTop = editor.scrollTop;
+  editorHighlight.scrollLeft = editor.scrollLeft;
+}
+
+function renderHighlight() {
+  editorCode.innerHTML = highlightNginx(editor.value) + "\n";
+  syncEditorScroll();
+}
+
+let highlightQueued = false;
+let composing = false;
+
+function scheduleHighlight() {
+  if (highlightQueued || composing) return;
+  highlightQueued = true;
+  requestAnimationFrame(() => {
+    highlightQueued = false;
+    renderHighlight();
+  });
+}
+
+editor.addEventListener("input", scheduleHighlight);
+editor.addEventListener("scroll", syncEditorScroll);
+window.addEventListener("resize", syncEditorScroll);
+
+// 输入法组字期间临时显示 textarea 原生文字，避免中文候选内容透明不可见
+editor.addEventListener("compositionstart", () => {
+  composing = true;
+  editor.classList.add("composing");
+  editorCode.innerHTML = "";
+});
+editor.addEventListener("compositionend", () => {
+  composing = false;
+  editor.classList.remove("composing");
+  renderHighlight();
+});
+
 // ---------------- 页内确认弹窗 ----------------
 
 let confirmResolve = null;
@@ -116,6 +186,7 @@ editor.addEventListener("keydown", (e) => {
   if (e.key !== "Tab" || e.shiftKey) return;
   e.preventDefault();
   editor.setRangeText("    ", editor.selectionStart, editor.selectionEnd, "end");
+  renderHighlight();
   setDirty(true);
 });
 window.addEventListener("beforeunload", (e) => {
@@ -393,6 +464,7 @@ async function openFile(name) {
   editor.readOnly = false;
   $("cur-file").textContent = name + (data.enabled ? "（已启用）" : "（已禁用）");
   document.title = name + " · ngx-lite";
+  renderHighlight();
   setDirty(false);
   setEditorButtons(true);
   renderFileList();
@@ -443,6 +515,7 @@ $("btn-view-backup").addEventListener("click", async () => {
     editor.value = data.content || "";
     editor.readOnly = true;
     $("cur-file").textContent = "[备份快照] " + backupName + "（只读）";
+    renderHighlight();
     setDirty(false);
     setEditorButtons(false);
     renderFileList();
@@ -673,6 +746,7 @@ $("btn-delete").addEventListener("click", async () => {
     }
     currentFile = null;
     editor.value = "";
+    renderHighlight();
     $("cur-file").textContent = "未选择文件";
     document.title = "ngx-lite 控制台";
     setDirty(false);

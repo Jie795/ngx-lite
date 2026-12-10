@@ -494,23 +494,74 @@ main {
   vertical-align: 1px;
 }
 
+.editor-wrap {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+/* 高亮层与输入层共用同一套字体/间距，保证光标与文字严格对齐 */
+#editor-highlight,
 #editor {
+  position: absolute;
+  inset: 0;
+  margin: 0;
   width: 100%;
   height: 100%;
-  min-height: 0;
-  resize: none;
-  border: none;
-  outline: none;
-  background: var(--panel);
-  color: var(--text);
   padding: 18px 22px;
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.7;
   tab-size: 4;
-  caret-color: var(--accent);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  scrollbar-gutter: stable;
 }
-#editor::placeholder { color: var(--muted); }
+
+#editor-highlight {
+  overflow: hidden;
+  background: var(--panel);
+  color: var(--text);
+  pointer-events: none;
+}
+#editor-highlight code { font: inherit; }
+
+#editor {
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--accent);
+  z-index: 2;
+  cursor: text;
+}
+#editor::placeholder {
+  color: var(--muted);
+  -webkit-text-fill-color: var(--muted);
+}
+#editor::selection { background: rgba(22, 119, 255, .22); }
+/* 输入法组字时显示原生文字，保证中文候选可见 */
+#editor.composing {
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+}
+
+/* Nginx 语法高亮配色 */
+.editor-highlight .tok-com { color: var(--muted); font-style: italic; }
+.editor-highlight .tok-str { color: #0f7b3d; }
+.editor-highlight .tok-var { color: #c41d7f; }
+.editor-highlight .tok-num { color: #b35c00; }
+.editor-highlight .tok-dir { color: var(--accent); font-weight: 500; }
+
+@media (prefers-color-scheme: dark) {
+  .editor-highlight .tok-str { color: #7ec699; }
+  .editor-highlight .tok-var { color: #d3a4ff; }
+  .editor-highlight .tok-num { color: #e6a23c; }
+}
 
 /* ---------------- 控制台 ---------------- */
 
@@ -753,7 +804,7 @@ button.danger-solid:hover:not(:disabled) {
   .editor-bar .select-menu { left: 0; right: auto; }
   #cur-file { font-size: 12px; }
 
-  #editor { padding: 14px 12px; font-size: 12.5px; }
+  #editor, #editor-highlight { padding: 14px 12px; font-size: 12.5px; }
   .console-bar { padding: 8px 10px; flex-wrap: wrap; }
   #console-out { padding: 10px 12px; }
   .conf-dir { padding: 8px 14px; }
