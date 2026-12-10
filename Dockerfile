@@ -2,10 +2,16 @@
 FROM rust:1-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache musl-dev
+# 先只编译依赖：空壳 main 让依赖编译单独成层，改源码时可复用缓存
 COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs \
+    && cargo build --release \
+    && rm -rf src
+
+# 再拷贝真实源码，只重编业务代码（touch 避免源码时间戳早于依赖产物导致跳过编译）
 COPY src ./src
 COPY web ./web
-RUN cargo build --release
+RUN find src -name '*.rs' -exec touch {} + && cargo build --release
 
 # 阶段 2：最终运行镜像（仅包含 Alpine + Nginx + 单二进制）
 FROM alpine:3.20
