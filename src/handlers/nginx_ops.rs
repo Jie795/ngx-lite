@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use axum::response::Response;
+use axum::{extract::State, response::Response};
 use serde_json::json;
 
-use crate::handlers::api_ok;
+use crate::{handlers::api_ok, AppState};
 
 /// 子进程执行超时上限（防挂死）
 const CMD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,8 +28,25 @@ pub async fn run_nginx(args: &[&str]) -> Result<(bool, String), String> {
     Ok((output.status.success(), text.trim().to_string()))
 }
 
-/// nginx -t 校验 + 通过后 reload；校验失败绝不 reload（防写崩核心）
-pub async fn test_and_reload() -> (bool, String) {
+/// 判断 Nginx 主进程是否在运行（以 pid 文件 + /proc 为准）
+pub fn is_running(pid_file: &std::path::Path) -> bool {
+    let pid = match std::fs::read_to_string(pid_file)
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+    {
+        Some(p) => p,
+        None => return false,
+    };
+    if !std::path::Path::new("/proc").exists() {
+        // 非 Linux 环境无法探测进程，退化为按 reload 处理，避免重复启动
+        return true;
+    }
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// nginx -t 校验 + 通过后 reload；若 Nginx 尚未运行则直接启动。
+/// 校验失败绝不 reload / 启动（防写崩核心）。
+pub async fn test_and_reload(pid_file: &std::path::Path) -> (bool, String) {
     let (ok, out) = match run_nginx(&["-t"]).await {
         Ok(r) => r,
         Err(e) => return (false, e),
@@ -37,6 +54,15 @@ pub async fn test_and_reload() -> (bool, String) {
     if !ok {
         return (false, format!("nginx -t 校验失败，已中止重载：\n{out}"));
     }
+
+    if !is_running(pid_file) {
+        let (ok2, out2) = match run_nginx(&[]).await {
+            Ok(r) => r,
+            Err(e) => return (false, format!("nginx -t 通过，但启动失败：{e}")),
+        };
+        return (ok2, format!("nginx -t 通过\nnginx 已启动\n{out2}"));
+    }
+
     let (ok2, out2) = match run_nginx(&["-s", "reload"]).await {
         Ok(r) => r,
         Err(e) => return (false, format!("nginx -t 通过，但 reload 失败：{e}")),
@@ -53,8 +79,8 @@ pub async fn test() -> Response {
     api_ok(json!({ "success": ok, "command": "nginx -t", "output": out }))
 }
 
-/// POST /api/nginx/reload —— 校验并平滑重载
-pub async fn reload() -> Response {
-    let (ok, out) = test_and_reload().await;
+/// POST /api/nginx/reload —— 校验并平滑重载（未运行时自动启动）
+pub async fn reload(State(state): State<AppState>) -> Response {
+    let (ok, out) = test_and_reload(&state.cfg.nginx_pid_file).await;
     api_ok(json!({ "success": ok, "command": "nginx -t && nginx -s reload", "output": out }))
 }

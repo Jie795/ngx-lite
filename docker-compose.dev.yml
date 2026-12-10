@@ -7,21 +7,16 @@ services:
     restart: unless-stopped
     ports:
       - "8088:8088" # 管理后台
-      - "8080:80"   # Nginx 数据面（Windows 本地若 80 被占用改用 8080）
+      - "8080:80"   # Nginx 数据面（本机 80 被占用时改用 8080）
       # - "443:443" # 需要 HTTPS 时再开放
     environment:
       - TZ=Asia/Shanghai
       - NGX_LITE_PORT=8088
       - NGX_LITE_PASSWORD=changeme123 # 本地验证用，生产请使用强密码
-      - TOKIO_WORKER_THREADS=1
     volumes:
       - ./data/conf.d:/etc/nginx/conf.d
       - ./data/backups:/var/lib/ngx-lite/backups
-      # - /opt/1panel/证书路径:/etc/nginx/certs:ro
-    deploy:
-      resources:
-        limits:
-          memory: 96M
+      # - /path/to/certs:/etc/nginx/certs:ro # 证书目录（只读挂载）
     logging:
       driver: "json-file"
       options:

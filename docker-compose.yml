@@ -1,23 +1,21 @@
-# 生产部署模板：在 1G 服务器上仅需 `docker compose pull && docker compose up -d`
+# 生产部署模板：替换镜像地址后执行 `docker compose up -d`
 services:
   ngx-lite:
-    image: ghcr.io/你的用户名/ngx-lite:latest # 替换为实际 GHCR 仓库
+    image: ghcr.io/你的用户名/ngx-lite:latest # 替换为实际镜像地址
     container_name: ngx-lite
     restart: unless-stopped
-    network_mode: host # 或按需映射 80:80、443:443、127.0.0.1:8088:8088
+    ports:
+      - "80:80"   # Nginx 数据面
+      - "443:443" # Nginx 数据面（HTTPS）
+      - "127.0.0.1:8088:8088" # 管理后台，仅本机可访问，建议经 HTTPS 反向代理暴露
     environment:
       - TZ=Asia/Shanghai
       - NGX_LITE_PORT=8088
       - NGX_LITE_PASSWORD=请替换为强密码
-      - TOKIO_WORKER_THREADS=1
     volumes:
-      - /opt/ngx-lite/conf.d:/etc/nginx/conf.d
-      - /opt/ngx-lite/backups:/var/lib/ngx-lite/backups
-      - /opt/1panel/你的证书实际路径:/etc/nginx/certs:ro # 1Panel 证书目录只读挂载
-    deploy:
-      resources:
-        limits:
-          memory: 96M # 硬性内存天花板，保护 1G 宿主机不被意外撑爆
+      - ./conf.d:/etc/nginx/conf.d
+      - ./backups:/var/lib/ngx-lite/backups
+      # - /path/to/certs:/etc/nginx/certs:ro # 证书目录（只读挂载，按实际路径填写）
     logging:
       driver: "json-file"
       options:

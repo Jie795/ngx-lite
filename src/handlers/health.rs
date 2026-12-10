@@ -3,6 +3,9 @@ use serde_json::json;
 
 use crate::{handlers::api_ok, AppState};
 
+/// Nginx 版本在进程生命周期内不会变化，首次探测后缓存，避免每次状态查询都拉起子进程
+static NGINX_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// GET /api/health —— 存活探针（免鉴权，仅返回基础状态，不泄露敏感信息）
 pub async fn health() -> Response {
     api_ok(json!({ "status": "alive" }))
@@ -12,12 +15,19 @@ pub async fn health() -> Response {
 pub async fn status(State(state): State<AppState>) -> Response {
     let cfg = &state.cfg;
 
-    let version = match crate::handlers::nginx_ops::run_nginx(&["-v"]).await {
-        Ok((_, out)) => out
-            .lines()
-            .find_map(|l| l.trim().split("nginx/").nth(1).map(|v| format!("nginx/{v}")))
-            .unwrap_or_else(|| "unknown".into()),
-        Err(_) => "unknown".into(),
+    let version = match NGINX_VERSION.get() {
+        Some(v) => v.clone(),
+        None => {
+            let v = match crate::handlers::nginx_ops::run_nginx(&["-v"]).await {
+                Ok((_, out)) => out
+                    .lines()
+                    .find_map(|l| l.trim().split("nginx/").nth(1).map(|v| format!("nginx/{v}")))
+                    .unwrap_or_else(|| "unknown".into()),
+                Err(_) => "unknown".into(),
+            };
+            let _ = NGINX_VERSION.set(v.clone());
+            v
+        }
     };
 
     let (running, pid, mem_kb) = nginx_pid_info(&cfg.nginx_pid_file);

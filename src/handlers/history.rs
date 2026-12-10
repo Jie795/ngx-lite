@@ -68,6 +68,15 @@ pub async fn restore(
         return api_err(404, "备份文件不存在");
     }
 
+    let enabled = name.ends_with(".conf");
+    // 记录回滚前的校验结果：若回滚前配置已失效，错误来自其他配置文件，
+    // 不应因校验失败而撤销本次回滚。
+    let baseline_ok = if enabled {
+        matches!(nginx_ops::run_nginx(&["-t"]).await, Ok((true, _)))
+    } else {
+        true
+    };
+
     // 回滚前对当前内容再做一次快照，回滚后校验失败时可还原
     let safety = backup::snapshot(&path, &cfg.backup_dir).ok().flatten();
 
@@ -75,20 +84,28 @@ pub async fn restore(
         return api_err(500, format!("回滚失败：{e}"));
     }
 
-    let enabled = name.ends_with(".conf");
     let (success, output) = if enabled {
-        nginx_ops::test_and_reload().await
+        nginx_ops::test_and_reload(&cfg.nginx_pid_file).await
     } else {
         (true, "文件已恢复（禁用状态，无需重载）".to_string())
     };
 
     if !success {
-        if let Some(s) = &safety {
-            let _ = tokio::fs::copy(cfg.backup_dir.join(s), &path).await;
+        if baseline_ok {
+            if let Some(s) = &safety {
+                let _ = tokio::fs::copy(cfg.backup_dir.join(s), &path).await;
+            }
+            return api_ok(json!({
+                "name": name,
+                "restored": false,
+                "success": false,
+                "output": output,
+            }));
         }
+        // 回滚前配置本身已失效：保留回滚结果，仅提示错误
         return api_ok(json!({
             "name": name,
-            "restored": false,
+            "restored": true,
             "success": false,
             "output": output,
         }));

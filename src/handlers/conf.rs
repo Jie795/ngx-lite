@@ -163,7 +163,7 @@ pub async fn save(
 
     // 3. 可选：校验 + 重载（校验失败绝不 reload）
     let (applied, success, output) = if body.auto_apply {
-        let (ok, out) = nginx_ops::test_and_reload().await;
+        let (ok, out) = nginx_ops::test_and_reload(&cfg.nginx_pid_file).await;
         (ok, ok, out)
     } else {
         (false, true, String::new())
@@ -206,19 +206,33 @@ pub async fn toggle(State(state): State<AppState>, Path(name): Path<String>) -> 
         return api_err(409, "目标文件名已存在，无法切换");
     }
 
+    // 记录操作前的配置校验结果：若操作前就校验失败，说明错误来自其他配置文件，
+    // 此时不应回滚本次操作，否则会造成“坏配置永远删不掉/停不掉”的死锁。
+    let baseline_ok = matches!(nginx_ops::run_nginx(&["-t"]).await, Ok((true, _)));
+
     if let Err(e) = tokio::fs::rename(&path, &new_path).await {
         return api_err(500, format!("重命名失败：{e}"));
     }
 
-    let (success, output) = nginx_ops::test_and_reload().await;
+    let (success, output) = nginx_ops::test_and_reload(&cfg.nginx_pid_file).await;
     if !success {
-        // 校验失败则回滚重命名
-        let _ = tokio::fs::rename(&new_path, &path).await;
+        if baseline_ok {
+            // 本次切换引入了新错误：回滚重命名
+            let _ = tokio::fs::rename(&new_path, &path).await;
+            return api_ok(json!({
+                "name": name,
+                "enabled": !becoming_enabled,
+                "success": false,
+                "reverted": true,
+                "output": output,
+            }));
+        }
+        // 操作前配置本身已失效：保留本次切换结果，仅提示错误
         return api_ok(json!({
-            "name": name,
-            "enabled": !becoming_enabled,
+            "name": new_name,
+            "enabled": becoming_enabled,
             "success": false,
-            "reverted": true,
+            "reverted": false,
             "output": output,
         }));
     }
@@ -243,6 +257,14 @@ pub async fn delete(State(state): State<AppState>, Path(name): Path<String>) -> 
     }
 
     let was_enabled = name.ends_with(".conf");
+    // 记录删除前的配置校验结果：若删除前就已校验失败，错误来自其他配置文件，
+    // 此时删除操作本身无错，不应恢复文件（否则坏配置会永远删不掉）。
+    let baseline_ok = if was_enabled {
+        matches!(nginx_ops::run_nginx(&["-t"]).await, Ok((true, _)))
+    } else {
+        true
+    };
+
     let backup_name = match backup::snapshot(&path, &cfg.backup_dir) {
         Ok(n) => n,
         Err(e) => return api_err(500, format!("创建备份失败：{e}")),
@@ -256,16 +278,26 @@ pub async fn delete(State(state): State<AppState>, Path(name): Path<String>) -> 
     }
 
     if was_enabled {
-        let (ok, output) = nginx_ops::test_and_reload().await;
+        let (ok, output) = nginx_ops::test_and_reload(&cfg.nginx_pid_file).await;
         if !ok {
-            // 删除导致校验失败：从最终备份恢复
-            if let Some(b) = &backup_name {
-                let _ = tokio::fs::copy(cfg.backup_dir.join(b), &path).await;
+            if baseline_ok {
+                // 删除导致校验失败（例如其他配置引用了该文件）：从最终备份恢复
+                if let Some(b) = &backup_name {
+                    let _ = tokio::fs::copy(cfg.backup_dir.join(b), &path).await;
+                }
+                return api_ok(json!({
+                    "deleted": false,
+                    "success": false,
+                    "restored": true,
+                    "backup": backup_name,
+                    "output": output,
+                }));
             }
+            // 删除前配置本身已失效：保持删除结果，仅提示其他配置仍有错误
             return api_ok(json!({
-                "deleted": false,
+                "deleted": true,
                 "success": false,
-                "restored": true,
+                "restored": false,
                 "backup": backup_name,
                 "output": output,
             }));

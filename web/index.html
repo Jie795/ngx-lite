@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ngx-lite 控制台</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%231677ff'/%3E%3Cstop offset='1' stop-color='%2369b1ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M21 44V20l22 24V20' fill='none' stroke='%23fff' stroke-width='6.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -11,9 +12,10 @@
 <!-- 登录遮罩 -->
 <div id="login-overlay">
   <form id="login-form" autocomplete="off">
+    <span class="logo-mark lg">N</span>
     <h1>ngx-lite</h1>
     <p class="sub">轻量 Nginx 配置管理控制台</p>
-    <input type="password" id="login-pwd" placeholder="管理员密码" required autofocus>
+    <input type="password" id="login-pwd" placeholder="请输入管理员密码" required autofocus>
     <button type="submit">登 录</button>
     <div id="login-err" class="err"></div>
   </form>
@@ -22,53 +24,149 @@
 <!-- 主界面 -->
 <div id="app" class="hidden">
   <header>
-    <div class="brand">ngx-lite <span id="nginx-badge" class="badge">nginx 检测中…</span></div>
+    <div class="header-left">
+      <button id="btn-menu" class="icon menu-toggle" title="配置文件列表">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></svg>
+      </button>
+      <div class="brand">
+        <span class="logo-mark">N</span>
+        <span class="brand-name">ngx-lite</span>
+        <span id="nginx-badge" class="badge">nginx 检测中…</span>
+      </div>
+    </div>
     <div class="header-actions">
-      <button id="btn-status">刷新状态</button>
-      <button id="btn-logout">退出登录</button>
+      <button id="btn-status" title="重新获取 nginx 运行状态">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v5h-5"/></svg>
+        <span class="btn-label">刷新状态</span>
+      </button>
+      <button id="btn-logout" title="退出当前登录">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        <span class="btn-label">退出登录</span>
+      </button>
     </div>
   </header>
 
   <aside>
+    <div class="side-title">配置文件</div>
     <div class="side-bar">
-      <select id="tpl-select" title="新建时使用的模板">
-        <option value="proxy">反向代理模板</option>
-        <option value="https">HTTPS 站点模板</option>
-        <option value="redirect">HTTP→HTTPS 跳转模板</option>
-      </select>
-      <button id="btn-new" title="使用所选模板新建配置文件">新建</button>
-      <button id="btn-refresh" title="刷新文件列表">刷新</button>
+      <div class="select" id="tpl-select-wrap">
+        <select id="tpl-select" title="新建时使用的模板">
+          <option value="proxy">反向代理模板</option>
+          <option value="https">HTTPS 站点模板</option>
+          <option value="redirect">HTTP→HTTPS 跳转模板</option>
+        </select>
+      </div>
+      <button id="btn-new" class="primary" title="使用所选模板新建配置文件">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        新建
+      </button>
+      <button id="btn-refresh" class="icon" title="刷新文件列表">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v5h-5"/></svg>
+      </button>
     </div>
     <ul id="file-list"><li class="empty">加载中…</li></ul>
     <div id="conf-dir" class="conf-dir"></div>
   </aside>
 
+  <div id="side-mask" class="side-mask"></div>
+  <div id="resize-side" class="resizer resizer-v" title="拖动调整侧栏宽度"></div>
+
   <main>
     <div class="editor-bar">
       <span id="cur-file">未选择文件</span>
       <span class="grow"></span>
-      <select id="backup-select" title="历史备份"><option value="">历史备份…</option></select>
-      <button id="btn-view-backup" disabled>查看</button>
-      <button id="btn-restore" disabled>回滚此版本</button>
-      <button id="btn-toggle" disabled>启用/禁用</button>
-      <button id="btn-delete" disabled class="danger">删除</button>
-      <button id="btn-save" disabled>保存</button>
-      <button id="btn-apply" disabled class="primary">保存并应用</button>
+      <div class="select" id="backup-select-wrap">
+        <select id="backup-select" title="历史备份"><option value="">历史备份…</option></select>
+      </div>
+      <button id="btn-view-backup" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        查看
+      </button>
+      <button id="btn-restore" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7v6h6"/><path d="M3.5 13a9 9 0 1 0 2.1-7.9L3 7"/></svg>
+        回滚此版本
+      </button>
+      <button id="btn-toggle" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><path d="M12 2v10"/></svg>
+        启用/禁用
+      </button>
+      <button id="btn-delete" disabled class="danger">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        删除
+      </button>
+      <button id="btn-save" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+        保存
+      </button>
+      <button id="btn-apply" disabled class="primary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>
+        保存并应用
+      </button>
     </div>
     <textarea id="editor" spellcheck="false" placeholder="从左侧选择配置文件，或使用模板新建…"></textarea>
+    <div id="resize-console" class="resizer resizer-h" title="拖动调整控制台高度"></div>
     <div class="console">
       <div class="console-bar">
-        <button id="btn-test">nginx -t 校验</button>
-        <button id="btn-reload">重载 Nginx</button>
-        <button id="btn-log-error">错误日志</button>
-        <button id="btn-log-access">访问日志</button>
-        <button id="btn-clear">清屏</button>
+        <button id="btn-test">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          nginx -t 校验
+        </button>
+        <button id="btn-reload">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v5h-5"/></svg>
+          重载 Nginx
+        </button>
+        <button id="btn-log-error">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+          错误日志
+        </button>
+        <button id="btn-log-access">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+          访问日志
+        </button>
+        <button id="btn-clear">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>
+          清屏
+        </button>
         <span class="grow"></span>
         <span id="console-title"></span>
       </div>
       <pre id="console-out"></pre>
     </div>
   </main>
+</div>
+
+<!-- 新建配置文件弹窗 -->
+<div id="new-modal" class="modal-overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-modal-title">
+    <div>
+      <h2 id="new-modal-title">新建配置文件</h2>
+      <p class="modal-desc">模板：<span id="new-tpl-name">反向代理模板</span></p>
+    </div>
+    <div class="field">
+      <span>文件名</span>
+      <input id="new-name" type="text" placeholder="例如：app.example.com" autocomplete="off" spellcheck="false">
+      <em>未填写后缀时会自动补全 .conf</em>
+    </div>
+    <div id="new-err"></div>
+    <div class="modal-foot">
+      <button type="button" id="btn-new-cancel">取消</button>
+      <button type="button" id="btn-new-ok" class="primary">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认弹窗 -->
+<div id="confirm-modal" class="modal-overlay hidden">
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div>
+      <h2 id="confirm-title">请确认</h2>
+      <p class="modal-message" id="confirm-message"></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="btn-confirm-cancel">取消</button>
+      <button type="button" id="btn-confirm-ok" class="primary">确定</button>
+    </div>
+  </div>
 </div>
 
 <script src="/static/app.js"></script>

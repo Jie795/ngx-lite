@@ -19,11 +19,13 @@ server {
 EOF
 fi
 
-# 启动前校验 Nginx 配置语法：外部挂载配置有误时直接失败并输出日志
-nginx -t
-
-# 后台启动 Nginx（daemon on 由 nginx.conf 默认控制）
-nginx
+# 启动前校验 Nginx 配置语法：配置有误时跳过启动 Nginx，但管理服务仍会启动，便于在线修复
+if nginx -t; then
+    # 后台启动 Nginx（daemon on 由 nginx.conf 默认控制）
+    nginx
+else
+    echo "[ngx-lite] 警告：Nginx 配置校验未通过，已跳过启动 Nginx；管理界面仍会启动，修正配置后点击「保存并应用」即可自动拉起"
+fi
 
 cleanup() {
     echo "Stopping ngx-lite and nginx..."
@@ -32,7 +34,7 @@ cleanup() {
 }
 trap cleanup TERM INT
 
-# 前台运行 ngx-lite 管理服务（单工作线程省内存）
+# 前台运行 ngx-lite 管理服务（默认单工作线程，可通过 TOKIO_WORKER_THREADS 调整）
 export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"
 /usr/local/bin/ngx-lite &
 APP_PID=$!

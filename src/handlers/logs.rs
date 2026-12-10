@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::handlers::{api_err, api_ok};
 use crate::AppState;
 
-/// 单次日志最大读取字节数（严格限制内存消耗，绝不全量读取）
+/// 单次日志最大读取字节数（分块读取，避免整文件载入内存）
 const MAX_BYTES: usize = 64 * 1024;
 
 /// GET /api/logs?type=error|access&lines=100 —— 读取日志末尾 N 行

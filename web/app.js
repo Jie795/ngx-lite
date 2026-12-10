@@ -56,12 +56,239 @@ function outBlock(title, text, cls) {
   el.scrollTop = el.scrollHeight;
 }
 
+// ---------------- 页内确认弹窗 ----------------
+
+let confirmResolve = null;
+
+function askConfirm(message, opts = {}) {
+  if (confirmResolve) closeConfirm(false);
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    $("confirm-title").textContent = opts.title || "请确认";
+    $("confirm-message").textContent = message;
+    const ok = $("btn-confirm-ok");
+    ok.textContent = opts.okText || "确定";
+    ok.className = opts.danger ? "danger-solid" : "primary";
+    $("confirm-modal").classList.remove("hidden");
+    setTimeout(() => ok.focus(), 30);
+  });
+}
+
+function closeConfirm(result) {
+  if (!confirmResolve) return;
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  $("confirm-modal").classList.add("hidden");
+  resolve(result);
+}
+
+$("btn-confirm-ok").addEventListener("click", () => closeConfirm(true));
+$("btn-confirm-cancel").addEventListener("click", () => closeConfirm(false));
+$("confirm-modal").addEventListener("click", (e) => {
+  if (e.target === $("confirm-modal")) closeConfirm(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("confirm-modal").classList.contains("hidden")) closeConfirm(false);
+});
+
+// ---------------- 未保存修改保护 ----------------
+
+let dirty = false;
+
+function setDirty(v) {
+  dirty = v;
+  $("cur-file").classList.toggle("dirty", v);
+}
+
+// 有未保存修改时二次确认，避免误操作丢失编辑内容
+async function confirmDiscard() {
+  if (!dirty) return true;
+  return askConfirm("当前文件有未保存的修改，确定放弃吗？", {
+    title: "放弃未保存的修改",
+    okText: "放弃修改",
+    danger: true,
+  });
+}
+
+editor.addEventListener("input", () => { if (!dirty) setDirty(true); });
+// Tab 键插入 4 个空格，而不是跳出编辑器
+editor.addEventListener("keydown", (e) => {
+  if (e.key !== "Tab" || e.shiftKey) return;
+  e.preventDefault();
+  editor.setRangeText("    ", editor.selectionStart, editor.selectionEnd, "end");
+  setDirty(true);
+});
+window.addEventListener("beforeunload", (e) => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
+
+// ---------------- 自定义下拉框 ----------------
+
+function closeSelects() {
+  document.querySelectorAll(".select.open").forEach((wrap) => {
+    wrap.classList.remove("open");
+    const trigger = wrap.querySelector(".select-trigger");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  });
+}
+
+// 将原生 select 包装成自定义下拉框，原生 select 仅作为取值与 change 事件的数据源
+function enhanceSelect(select) {
+  const wrap = select.parentElement;
+  if (!wrap || !wrap.classList.contains("select")) return;
+
+  const emptyText = select.id === "backup-select" ? "暂无历史备份" : "暂无选项";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "select-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML =
+    '<span class="select-label"></span>' +
+    '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+  const menu = document.createElement("div");
+  menu.className = "select-menu";
+
+  select.classList.add("select-native");
+  wrap.appendChild(trigger);
+  wrap.appendChild(menu);
+
+  const label = trigger.querySelector(".select-label");
+
+  function sync() {
+    const opt = select.options[select.selectedIndex];
+    const text = opt ? opt.textContent : "";
+    label.textContent = text;
+    label.classList.toggle("placeholder", !select.value);
+    trigger.disabled = select.disabled;
+    trigger.title = opt && opt.title ? opt.title : text;
+  }
+
+  function render() {
+    menu.innerHTML = "";
+    let count = 0;
+    for (const opt of select.options) {
+      if (!opt.value) continue; // 跳过占位项
+      const item = document.createElement("div");
+      item.className = "select-option" + (opt.value === select.value ? " selected" : "");
+      item.dataset.value = opt.value;
+      item.textContent = opt.textContent;
+      item.title = opt.title || opt.textContent;
+      menu.appendChild(item);
+      count++;
+    }
+    if (!count) {
+      const tip = document.createElement("div");
+      tip.className = "select-empty";
+      tip.textContent = emptyText;
+      menu.appendChild(tip);
+    }
+  }
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isOpen = wrap.classList.contains("open");
+    closeSelects();
+    if (isOpen) return;
+    render();
+    wrap.classList.add("open");
+    trigger.setAttribute("aria-expanded", "true");
+  });
+
+  menu.addEventListener("click", (e) => {
+    const item = e.target.closest(".select-option");
+    if (!item) return;
+    select.value = item.dataset.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    sync();
+    closeSelects();
+  });
+
+  // 备份列表等选项是动态重建的，监听后自动同步显示文案
+  new MutationObserver(sync).observe(select, { childList: true, subtree: true });
+  sync();
+}
+
+document.addEventListener("click", closeSelects);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSelects(); });
+
+enhanceSelect($("tpl-select"));
+enhanceSelect($("backup-select"));
+
+// ---------------- 面板拖拽与移动端侧栏 ----------------
+
+const appEl = $("app");
+const mainEl = document.querySelector("main");
+const asideEl = document.querySelector("aside");
+const sideMask = $("side-mask");
+const MOBILE_MAX = 860;
+
+function closeSidebar() {
+  asideEl.classList.remove("open");
+  sideMask.classList.remove("show");
+}
+
+$("btn-menu").addEventListener("click", () => {
+  if (asideEl.classList.contains("open")) {
+    closeSidebar();
+  } else {
+    asideEl.classList.add("open");
+    sideMask.classList.add("show");
+  }
+});
+sideMask.addEventListener("click", closeSidebar);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
+window.addEventListener("resize", () => { if (window.innerWidth > MOBILE_MAX) closeSidebar(); });
+
+// 通用拖拽：按下分隔条后跟随指针移动，松开即结束
+function dragResize(handle, cursor, onMove) {
+  if (!handle) return;
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    document.body.classList.add("resizing");
+    document.body.style.cursor = cursor;
+    handle.classList.add("dragging");
+
+    const move = (ev) => onMove(ev);
+    const stop = () => {
+      handle.classList.remove("dragging");
+      document.body.classList.remove("resizing");
+      document.body.style.cursor = "";
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  });
+}
+
+// 左侧栏宽度
+dragResize($("resize-side"), "col-resize", (ev) => {
+  if (window.innerWidth <= MOBILE_MAX) return;
+  const left = appEl.getBoundingClientRect().left;
+  const w = Math.min(480, Math.max(200, ev.clientX - left));
+  appEl.style.setProperty("--side-w", w + "px");
+});
+
+// 底部控制台高度
+dragResize($("resize-console"), "row-resize", (ev) => {
+  const rect = mainEl.getBoundingClientRect();
+  const h = Math.min(rect.height - 160, Math.max(96, rect.bottom - ev.clientY - 3));
+  mainEl.style.setProperty("--console-h", h + "px");
+});
+
 // ---------------- 登录 ----------------
 
 function showLogin() {
   $("login-overlay").classList.remove("hidden");
   $("app").classList.add("hidden");
   $("login-pwd").value = "";
+  document.title = "ngx-lite 控制台";
   setTimeout(() => $("login-pwd").focus(), 50);
 }
 
@@ -144,7 +371,10 @@ function renderFileList() {
     meta.className = "meta";
     meta.textContent = fmtSize(f.size);
     li.appendChild(dot); li.appendChild(name); li.appendChild(meta);
-    li.addEventListener("click", () => openFile(f.name));
+    li.addEventListener("click", async () => {
+      if (!(await confirmDiscard())) return;
+      openFile(f.name).catch((err) => out("打开文件失败：" + err.message, "err"));
+    });
     fileList.appendChild(li);
   }
 }
@@ -162,9 +392,19 @@ async function openFile(name) {
   editor.value = data.content || "";
   editor.readOnly = false;
   $("cur-file").textContent = name + (data.enabled ? "（已启用）" : "（已禁用）");
+  document.title = name + " · ngx-lite";
+  setDirty(false);
   setEditorButtons(true);
   renderFileList();
+  closeSidebar(); // 移动端选中文件后自动收起侧栏
   await loadBackups(name);
+}
+
+// 备份文件名形如 <配置名>.<YYYYMMDD_HHMMSS_mmm>.bak，下拉里只显示易读的时间，完整文件名放进 title
+function fmtBackupLabel(b) {
+  const m = /\.(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_(\d{3})\.bak$/.exec(b.backup_name);
+  if (!m) return b.backup_name;
+  return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + ":" + m[6] + "." + m[7];
 }
 
 async function loadBackups(name) {
@@ -177,7 +417,8 @@ async function loadBackups(name) {
     for (const b of (data.backups || [])) {
       const opt = document.createElement("option");
       opt.value = b.backup_name;
-      opt.textContent = b.backup_name + "（" + b.modified + "）";
+      opt.textContent = fmtBackupLabel(b);
+      opt.title = b.backup_name;
       sel.appendChild(opt);
     }
   } catch (err) {
@@ -194,25 +435,40 @@ $("backup-select").addEventListener("change", () => {
 $("btn-view-backup").addEventListener("click", async () => {
   const backupName = $("backup-select").value;
   if (!backupName || !currentFile) return;
-  const data = await api("/api/confs/" + encodeURIComponent(currentFile) +
-    "/backups/" + encodeURIComponent(backupName));
-  currentMode = "backup";
-  editor.value = data.content || "";
-  editor.readOnly = true;
-  $("cur-file").textContent = "[备份快照] " + backupName + "（只读）";
-  setEditorButtons(false);
-  renderFileList();
+  if (!(await confirmDiscard())) return;
+  try {
+    const data = await api("/api/confs/" + encodeURIComponent(currentFile) +
+      "/backups/" + encodeURIComponent(backupName));
+    currentMode = "backup";
+    editor.value = data.content || "";
+    editor.readOnly = true;
+    $("cur-file").textContent = "[备份快照] " + backupName + "（只读）";
+    setDirty(false);
+    setEditorButtons(false);
+    renderFileList();
+  } catch (err) {
+    out("读取备份失败：" + err.message, "err");
+  }
 });
 
 $("btn-restore").addEventListener("click", async () => {
   const backupName = $("backup-select").value;
   if (!backupName || !currentFile) return;
-  if (!confirm("确认回滚 " + currentFile + " 到 " + backupName + " ？")) return;
+  if (!(await confirmDiscard())) return;
+  if (!(await askConfirm("确认回滚 " + currentFile + " 到 " + backupName + " ？", {
+    title: "回滚配置",
+    okText: "回滚",
+    danger: true,
+  }))) return;
   try {
     const data = await api("/api/confs/" + encodeURIComponent(currentFile) + "/restore",
       { body: { backup_name: backupName } });
-    outBlock("回滚结果", data.output || (data.success ? "回滚成功" : "回滚失败"),
-      data.success ? "ok" : "err");
+    if (data.restored && data.success === false) {
+      outBlock("文件已回滚，但 nginx 配置校验未通过（其他配置可能仍有错误）", data.output || "", "warn");
+    } else {
+      outBlock("回滚结果", data.output || (data.success ? "回滚成功" : "回滚失败"),
+        data.success ? "ok" : "err");
+    }
     if (data.restored) await openFile(currentFile);
   } catch (err) {
     out("回滚失败：" + err.message, "err");
@@ -242,7 +498,7 @@ server {
     }
 }
 `,
-  https: `# HTTPS 站点模板（证书由 1Panel 续期后只读挂载到 /etc/nginx/certs）
+  https: `# HTTPS 站点模板（证书路径按实际环境修改）
 server {
     listen 443 ssl;
     http2 on;
@@ -273,18 +529,74 @@ server {
 `
 };
 
-$("btn-new").addEventListener("click", async () => {
-  const name = prompt("输入新配置文件名（以 .conf 结尾，如 app.example.com.conf）：");
-  if (!name) return;
-  const content = TEMPLATES[$("tpl-select").value] || "";
+// ---------------- 新建配置文件弹窗 ----------------
+
+let newBusy = false;
+
+async function openNewModal() {
+  if (!(await confirmDiscard())) return;
+  $("new-name").value = "";
+  $("new-err").textContent = "";
+  const opt = $("tpl-select").selectedOptions[0];
+  $("new-tpl-name").textContent = opt ? opt.textContent : "";
+  $("new-modal").classList.remove("hidden");
+  setTimeout(() => $("new-name").focus(), 30);
+}
+
+function closeNewModal() {
+  if (newBusy) return;
+  $("new-modal").classList.add("hidden");
+}
+
+// 未填写后缀时默认补全 .conf
+function normalizeConfName(raw) {
+  const name = raw.trim();
+  if (!name) return "";
+  if (name.endsWith(".conf") || name.endsWith(".conf.disabled")) return name;
+  return name + ".conf";
+}
+
+async function submitNew() {
+  if (newBusy) return;
+  const errEl = $("new-err");
+  const name = normalizeConfName($("new-name").value);
+  errEl.textContent = "";
+  if (!name) {
+    errEl.textContent = "请输入配置文件名";
+    $("new-name").focus();
+    return;
+  }
+  newBusy = true;
+  $("btn-new-ok").disabled = true;
   try {
+    const content = TEMPLATES[$("tpl-select").value] || "";
     await api("/api/confs", { body: { name, content } });
     out("已创建配置文件：" + name, "ok");
+    $("new-modal").classList.add("hidden");
     await loadFiles();
     await openFile(name);
   } catch (err) {
-    out("新建失败：" + err.message, "err");
+    errEl.textContent = err.message;
+  } finally {
+    newBusy = false;
+    $("btn-new-ok").disabled = false;
   }
+}
+
+$("btn-new").addEventListener("click", openNewModal);
+$("btn-new-cancel").addEventListener("click", closeNewModal);
+$("btn-new-ok").addEventListener("click", submitNew);
+$("new-name").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitNew();
+  }
+});
+$("new-modal").addEventListener("click", (e) => {
+  if (e.target === $("new-modal")) closeNewModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("new-modal").classList.contains("hidden")) closeNewModal();
 });
 
 function setEditorButtons(enabled) {
@@ -301,6 +613,7 @@ async function save(apply) {
       method: "PUT",
       body: { content: editor.value, auto_apply: apply },
     });
+    setDirty(false);
     if (data.output) {
       outBlock("保存并应用", data.output, data.success ? "ok" : "err");
       if (!data.success) {
@@ -321,10 +634,13 @@ $("btn-apply").addEventListener("click", () => save(true));
 
 $("btn-toggle").addEventListener("click", async () => {
   if (!currentFile || currentMode !== "conf") return;
+  if (!(await confirmDiscard())) return;
   try {
     const data = await api("/api/confs/" + encodeURIComponent(currentFile) + "/toggle", { method: "PATCH" });
     if (data.reverted) {
       outBlock("启停失败（已回滚）", data.output || "", "err");
+    } else if (data.success === false) {
+      outBlock("切换已生效，但 nginx 配置校验未通过（其他配置可能仍有错误）", data.output || "", "warn");
     } else {
       outBlock("启停成功", data.output || "", "ok");
     }
@@ -339,17 +655,27 @@ $("btn-toggle").addEventListener("click", async () => {
 
 $("btn-delete").addEventListener("click", async () => {
   if (!currentFile || currentMode !== "conf") return;
-  if (!confirm("确认删除 " + currentFile + " ？删除前会自动留存最终备份。")) return;
+  if (!(await confirmDiscard())) return;
+  if (!(await askConfirm("确认删除 " + currentFile + " ？删除前会自动留存最终备份。", {
+    title: "删除配置文件",
+    okText: "删除",
+    danger: true,
+  }))) return;
   try {
     const data = await api("/api/confs/" + encodeURIComponent(currentFile), { method: "DELETE" });
     if (data.restored) {
       outBlock("删除失败（已自动恢复文件）", data.output || "", "err");
+    } else if (data.success === false) {
+      outBlock("已删除 " + currentFile + "，但 nginx 配置校验未通过（其他配置可能仍有错误）",
+        data.output || "", "warn");
     } else {
       out("已删除 " + currentFile + (data.backup ? "（最终备份：" + data.backup + "）" : ""), "ok");
     }
     currentFile = null;
     editor.value = "";
     $("cur-file").textContent = "未选择文件";
+    document.title = "ngx-lite 控制台";
+    setDirty(false);
     setEditorButtons(false);
     await loadFiles();
     refreshStatus();
@@ -410,6 +736,7 @@ $("btn-clear").addEventListener("click", () => { $("console-out").innerHTML = ""
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
+    if (!$("confirm-modal").classList.contains("hidden")) return;
     if (!$("btn-apply").disabled) save(false);
   }
 });

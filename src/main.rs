@@ -11,8 +11,8 @@ use std::{
 };
 
 use axum::{
-    extract::Path,
-    http::{header, StatusCode},
+    extract::{Path, Request},
+    http::{header, HeaderName, HeaderValue, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, patch, post},
@@ -74,6 +74,30 @@ fn serve_asset(key: &str) -> Response {
         }
         None => api_err(404, "资源不存在"),
     }
+}
+
+// ---------------- 安全响应头 ----------------
+
+/// 统一附加安全响应头：禁止 MIME 嗅探、禁止被 iframe 嵌套、限制外链；
+/// API 响应额外禁止缓存，避免配置内容/日志被浏览器或代理缓存。
+async fn security_headers(req: Request, next: middleware::Next) -> Response {
+    let is_api = req.uri().path().starts_with("/api/");
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        HeaderName::from_static("content-security-policy"),
+        HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+             script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        ),
+    );
+    if is_api {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    res
 }
 
 // ---------------- 优雅退出 ----------------
@@ -160,7 +184,8 @@ async fn main() {
         .route("/api/health", get(handlers::health::health))
         .route("/api/login", post(auth::login))
         .merge(protected)
-        .with_state(state);
+        .with_state(state)
+        .layer(middleware::from_fn(security_headers));
 
     let listener = match tokio::net::TcpListener::bind(cfg.addr()).await {
         Ok(l) => l,

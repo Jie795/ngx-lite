@@ -2,7 +2,7 @@
 name = "ngx-lite"
 version = "0.1.0"
 edition = "2021"
-description = "Ultra-lightweight Nginx config & ops console for low-memory servers"
+description = "Lightweight Nginx configuration & operations console"
 
 [dependencies]
 axum = "0.7"
